@@ -8,9 +8,10 @@
     "deploy": "wrangler deploy",
     "types": "wrangler types",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run && python -m pytest tests/",
     "etl:publish": "python etl/publish.py",
-    "etl:build": "python etl/build.py"
+    "etl:build": "python etl/build.py",
+    "etl:index": "python etl/publish_index.py"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20260801.1",

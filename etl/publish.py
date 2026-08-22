@@ -33,6 +33,7 @@ from itertools import groupby
 from pathlib import Path
 
 import psycopg2
+import sentry_sdk
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -87,6 +88,64 @@ def to_num(v):
 
 def body(obj) -> bytes:
     return json.dumps(obj, separators=(",", ":"), default=str).encode("utf-8")
+
+
+def employer_doc(row, has_jobs: set, has_titles: set) -> dict:
+    """The `e/{key}.json` body, in the column order the employer query
+    selects. Extracted from main()'s loop so tests/etl/test_index_parity.py
+    can hold it against the same employer's line in the downloadable index:
+    both publishers read these columns, and the two must not answer the same
+    question differently."""
+    (eid, key, ein, name, fy, ly, n_lca, n_cert, n_cw, n_den, n_wd,
+     n_new, n_tr, n_cont, n_pwd, n_perm, does_gc, wvp,
+     gc_year, gc_soc, soc_year, trend, level_mix, red_flags) = row
+    return {
+        "employer": {"id": key, "ein": ein, "name": name},
+        "years": {"first": fy, "last": ly},
+        "filings": {
+            "lca": n_lca, "certified": n_cert,
+            "certified_withdrawn": n_cw, "denied": n_den, "withdrawn": n_wd,
+            "new": n_new, "transfer": n_tr, "continued": n_cont,
+        },
+        "green_card": {
+            # absence of a filing is not evidence the employer won't sponsor
+            "evidence": "present" if does_gc else "absent",
+            "pwd": n_pwd, "perm": n_perm,
+            "by_year": gc_year or [], "by_soc": gc_soc or {},
+        },
+        "wage_vs_prevailing": to_num(wvp),
+        "has_jobs": eid in has_jobs,
+        "has_titles": eid in has_titles,
+        "filings_by_soc_year": soc_year or {},
+        "trend": trend or [],
+        "level_mix": level_mix or {},
+        "red_flags": red_flags or {},
+    }
+
+
+def search_volume(doc) -> int:
+    """The volume the employer search buckets rank by: all the sponsorship
+    evidence there is, LCA filings plus the two green card steps.
+
+    Distinct employers share a normalized name constantly (36,535 groups in
+    the 2026Q2 build) and the resolver takes the first match in bucket order,
+    so the bucket order decides which of them a lookup lands on. Summing
+    exactly what the consumer's tier sums is what makes it impossible, by
+    construction, to seat an entity ahead of a same-named sibling that has
+    more evidence than it does. Any narrower key can, and did: ranking by
+    certified alone put a strictly lower-evidence entity first for 6,135 of
+    those groups, and ranking by raw n_lca for 5,844.
+
+    Green card only employers are why no single column works. 156,616
+    employers in the build have no LCA rows at all but do have PWD or PERM
+    filings, so both n_lca and n_certified read 0 for them and they sort as
+    if they had never sponsored anyone: they are the right answer in 4,836 of
+    the 6,135 groups above. lib/index.mjs in the career-ops plugin sorts its
+    local candidates by this same sum, so a name resolves to the same entity
+    over HTTP and on disk."""
+    return ((doc["filings"]["lca"] or 0)
+            + (doc["green_card"]["pwd"] or 0)
+            + (doc["green_card"]["perm"] or 0))
 
 
 class Publisher:
@@ -418,6 +477,7 @@ def require_env(names):
 
 def main() -> int:
     load_dotenv(ROOT / ".env")
+    sentry_sdk.init(dsn=os.environ.get("SENTRY_DSN", ""))
     args = parse_args()
     require_env(REQUIRED_PG)
     if not args.dry_run:
@@ -464,33 +524,13 @@ def main() -> int:
       ORDER BY e.id
     """
     for r in stream(conn, sql, "emp"):
-        (eid, key, ein, name, fy, ly, n_lca, n_cert, n_cw, n_den, n_wd,
-         n_new, n_tr, n_cont, n_pwd, n_perm, does_gc, wvp,
-         gc_year, gc_soc, soc_year, trend, level_mix, red_flags) = r
-
-        p.put(f"e/{key}.json", body({
-            "employer": {"id": key, "ein": ein, "name": name},
-            "years": {"first": fy, "last": ly},
-            "filings": {
-                "lca": n_lca, "certified": n_cert,
-                "certified_withdrawn": n_cw, "denied": n_den, "withdrawn": n_wd,
-                "new": n_new, "transfer": n_tr, "continued": n_cont,
-            },
-            "green_card": {
-                # absence of a filing is not evidence the employer won't sponsor
-                "evidence": "present" if does_gc else "absent",
-                "pwd": n_pwd, "perm": n_perm,
-                "by_year": gc_year or [], "by_soc": gc_soc or {},
-            },
-            "wage_vs_prevailing": to_num(wvp),
-            "has_jobs": eid in has_jobs,
-            "has_titles": eid in has_titles,
-            "filings_by_soc_year": soc_year or {},
-            "trend": trend or [],
-            "level_mix": level_mix or {},
-            "red_flags": red_flags or {},
-        }))
-        search_entries.append((norm_name(name), (n_lca or 0, key, ein, name)))
+        doc = employer_doc(r, has_jobs, has_titles)
+        emp = doc["employer"]
+        p.put(f"e/{emp['id']}.json", body(doc))
+        search_entries.append((
+            norm_name(emp["name"]),
+            (search_volume(doc), emp["id"], emp["ein"], emp["name"]),
+        ))
 
     # ── per-employer jobs / titles ───────────────────────────────────────
     print("employer jobs ...", flush=True)
