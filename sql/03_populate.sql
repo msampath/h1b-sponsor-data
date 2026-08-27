@@ -111,11 +111,11 @@ WHERE sponsors.norm_name(employer_name) IS NOT NULL
 CREATE INDEX ON lca_n (ekey);
 ANALYZE lca_n;
 
--- GC staging: gc_n_all covers every filing (used for does_gc / totals /
--- year coverage — "did this employer file a GC petition at all"), while
--- gc_n filters to well-formed SOC codes for per-SOC breakdowns. Junk-SOC
--- filings must not vanish from the funnel just because we can't classify
--- them into a specific occupation.
+-- GC staging: gc_n_all covers PERM-track filings only (PERM applications
+-- and PWD filings where visa_class = 'PERM'). H-2B, CW-1, E-3, H-1B1
+-- prevailing-wage determinations are excluded — those are not green-card
+-- steps. gc_n further restricts to well-formed SOC codes for per-SOC
+-- breakdowns; junk-SOC filings must still count in the funnel.
 -- PWD uses suggested_soc_code (1.11M well-formed, 885 junk) rather than
 -- pwd_soc_code (740k, 46,950 junk).
 -- "Approved" = a determination exists: for PWD everything except Withdrawn
@@ -135,6 +135,7 @@ FROM pwd_disclosure p
 LEFT JOIN sponsors.fein_map fm ON fm.nm = sponsors.norm_name(p.employer_legal_business_name)
 WHERE sponsors.norm_name(p.employer_legal_business_name) IS NOT NULL
   AND COALESCE(p.determination_date, p.received_date) IS NOT NULL
+  AND p.visa_class = 'PERM'
 UNION ALL
 SELECT
   sponsors.emp_key(sponsors.norm_ein(p.employer_fein), fm.fein,
@@ -179,6 +180,7 @@ SELECT sponsors.emp_key(sponsors.norm_ein(p.employer_fein), fm.fein,
 FROM pwd_disclosure p
 LEFT JOIN sponsors.fein_map fm ON fm.nm = sponsors.norm_name(p.employer_legal_business_name)
 WHERE sponsors.norm_name(p.employer_legal_business_name) IS NOT NULL
+  AND p.visa_class = 'PERM'
 UNION ALL
 SELECT sponsors.emp_key(sponsors.norm_ein(p.employer_fein), fm.fein,
                         sponsors.norm_name(p.employer_name)),

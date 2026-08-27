@@ -50,7 +50,7 @@ GZIP_LEVEL = 6
 # The DOL quarter this build covers (docs/DATA.md). Bump it with the data:
 # it names the artifact, tags the release, and is what a client compares
 # against to decide its local copy is stale.
-DATA_QUARTER = "2026Q2"
+DATA_QUARTER = "2026Q3.1"
 
 SQL = """
   SELECT e.key, e.name,

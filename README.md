@@ -1,10 +1,10 @@
 # h1b-sponsor-data
 
 A rate limited public API over six years of DOL immigration disclosures: H-1B
-LCA, PWD, and PERM (signals of immigration support by employers). 335,626 employers, 1.85M wage rows, 759,638 green card
+LCA, PWD, and PERM (signals of immigration support by employers). 321,465 employers, 1.97M wage rows, 699,177 green card
 filings. Cloudflare Workers and R2, free tier
 
-**Updated as of latest disclosure data from DOL as of Q2 FY2026**
+**Updated as of latest disclosure data from DOL as of Q3 FY2026**
 
 Portfolio: [surakshith.com/portfolio](https://surakshith.com/portfolio)
 Base URL: `https://api.surakshith.com/immigration/v1`
@@ -30,7 +30,7 @@ in the endpoints above. The opaque key is a hash of the name and not a
 readable slug, since many of these employers are sole proprietorships named
 after a person.
 
-The profile carries `has_jobs` and `has_titles` booleans. 47% of employers
+The profile carries `has_jobs` and `has_titles` booleans. 41% of employers
 have green-card filings but no LCA rows, so their `/jobs` and `/titles`
 subresources are absent, and the flags tell that apart from a bad id.
 
@@ -101,14 +101,14 @@ keys on a visitor's behalf. If any of that gets in your way, email
 Every call to the API tells this service which employers someone is looking
 up, and someone looking up sponsorship history is telling you they need a
 visa. The headline numbers do not need a service to answer them: 12 fields
-for all 335,626 employers is 7.9 MiB gzipped, so a client downloads the file
+for all 321,465 employers is 7.55 MiB gzipped, so a client downloads the file
 once a quarter and answers locally. Nothing about the query leaves the
 machine.
 
 ```bash
 BASE=https://github.com/msampath/h1b-sponsor-data/releases/download/index-latest
 curl -sL "$BASE/index-latest.json"
-curl -OL "$BASE/index-2026Q2.ndjson.gz"
+curl -OL "$BASE/index-2026Q3.1.ndjson.gz"
 ```
 
 `index-latest.json` is the pointer: `{version, built_at, employers, bytes,
@@ -141,18 +141,18 @@ why this is one file and not sharded.
 | `fy` / `ly` | first and last year seen, across LCA and green card filings |
 | `filed` | H-1B filings the employer submitted, the API's `filings.lca` |
 | `cert` | how many of those came back certified, the API's `filings.certified` |
-| `pwd` / `perm` | prevailing wage and PERM filings, the two green card steps |
+| `pwd` / `perm` | PERM-track prevailing wage filings and PERM applications; H-2B/CW-1/E-3 PWDs are excluded |
 | `gc` | true when either exists, i.e. `green_card.evidence == "present"` |
 | `sv` | the `staffing_shop` red flag |
 | `sh` / `ns` | its evidence: `ns`, the secondary entity count, and `sh`, that count over `filed` rounded to 3 decimals |
 
 `filed` and `cert` are published side by side rather than resolved into one
-headline, and they differ for the 50,755 employers carrying a denial or a
+headline, and they differ for the 53,191 employers carrying a denial or a
 withdrawal. Filing is the employer's act: it is what says this employer
 sponsors, and it is what a client should count. What happened to a filing
 afterwards is somebody else's decision, a USCIS denial or a candidate who
 took another offer, so `cert` is reported next to `filed` rather than in
-place of it. Publishing the coalesce instead described 3,777 employers that
+place of it. Publishing the coalesce instead described 4,813 employers that
 had filed as having no record at all.
 
 `sh` is `ns / filed` rounded, so the `nt` field earlier drafts carried was a second
@@ -209,7 +209,7 @@ lca (Postgres)
                        └─ etl/publish_index.py
                                v
                           GitHub Release: index-<quarter>.ndjson.gz
-                          335k employers, 7.9 MiB, scanned on the client
+                          321k employers, 7.55 MiB, scanned on the client
 ```
 
 R2 instead of D1, because D1's free tier is 100,000 row writes per day and
@@ -338,8 +338,8 @@ doesn't parse. Per-SOC breakdowns (`gc_by_soc`, `sponsors.gc_filings`)
 restrict to well-formed SOC. Junk-SOC filings still count toward whether
 an employer sponsors, they just don't get bucketed into an occupation.
 
-Employer universe: built from all three sources. 47% have GC filings but
-no LCA rows.
+Employer universe: built from LCA, PERM, and PERM-track PWD sources. 41% have GC filings but
+no LCA rows. H-2B/CW-1/E-3-only employers are excluded from the universe.
 
 Wages: every case status is included, since the offered wage is a federal
 attestation of what the employer was willing to pay. The approval funnel

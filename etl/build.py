@@ -33,12 +33,12 @@ STEPS = ["00_functions.sql", "01_schema.sql", "03_populate.sql"]
 # exploding a table, not to pin an exact number. Tighten only after a run you
 # have actually reconciled.
 EXPECTED = {
-    "employers": (150_000, 400_000),
-    "employer_profile": (150_000, 400_000),
-    "jobs": (1_500_000, 3_500_000),
-    "gc_filings": (500_000, 1_200_000),
-    "job_titles": (1_000_000, 2_500_000),
-    "wage_benchmarks": (200_000, 400_000),
+    "employers":        (255_000, 390_000),
+    "employer_profile": (255_000, 390_000),
+    "jobs":             (1_575_000, 2_370_000),
+    "gc_filings":       (558_000, 840_000),
+    "job_titles":       (1_140_000, 1_720_000),
+    "wage_benchmarks":  (234_000, 352_000),
 }
 
 # The API is sold as "six years". Anything less means employer identity broke
@@ -75,6 +75,59 @@ def main() -> int:
     cur = db.cursor()
     cur.execute("SET work_mem = '512MB'")
     cur.execute("SET statement_timeout = 0")
+
+    # ── pre-flight raw-table gates ───────────────────────────────────────────
+    # Run before 03_populate.sql so a bad raw table is caught in seconds,
+    # not after a 12-minute rollup.
+    if "--verify-only" not in sys.argv:
+        print("\npre-flight raw checks:")
+        preflight_failures = []
+        RAW_CHECKS = [
+            ("lca_disclosure",  "case_number", "employer_name"),
+            ("perm_disclosure", "case_number", "employer_name"),
+            ("pwd_disclosure",  "case_number", "employer_legal_business_name"),
+        ]
+        for tbl, case_col, emp_col in RAW_CHECKS:
+            cur.execute(
+                f"SELECT COUNT(*) FROM public.{tbl} "
+                f"WHERE {case_col} IS NULL AND {emp_col} IS NULL"
+            )
+            nulls = cur.fetchone()[0]
+            cur.execute(
+                f"SELECT COUNT(*), COUNT(DISTINCT case_number) FROM public.{tbl}"
+            )
+            total, distinct = cur.fetchone()
+            excess = total - distinct
+            excess_pct = excess / total * 100 if total else 0
+            print(f"  {tbl:22s} total={total:>10,}  nulls={nulls:>7,}  "
+                  f"excess={excess:>8,} ({excess_pct:.1f}%)")
+            if nulls > 0:
+                preflight_failures.append(
+                    f"{tbl}: {nulls:,} all-NULL rows (phantom openpyxl rows)"
+                )
+            # Multi-worksite LCAs and cross-FY re-decisions legitimately inflate
+            # excess beyond 1-2%. Additive duplicate loads produce ~50-100% excess.
+            # Threshold of 15% catches additive loads without false-positives.
+            if excess_pct > 15.0:
+                preflight_failures.append(
+                    f"{tbl}: {excess_pct:.1f}% duplicate case_numbers "
+                    f"({excess:,} of {total:,}) — possible additive load"
+                )
+        # PWD FY2024 is known-absent until FY2024 data is loaded; skip year gate.
+        cur.execute(
+            "SELECT ARRAY_AGG(x ORDER BY x) FROM "
+            "(SELECT DISTINCT source_fiscal_year AS x FROM public.lca_disclosure) t"
+        )
+        lca_years = cur.fetchone()[0] or []
+        if len(lca_years) < MIN_YEARS:
+            preflight_failures.append(
+                f"lca_disclosure spans only {len(lca_years)} fiscal years"
+            )
+        if preflight_failures:
+            for f in preflight_failures:
+                print(f"  PRE-FLIGHT FAIL: {f}")
+            return 1
+        print("  pre-flight passed")
 
     # --verify-only re-runs the gates against an existing build. Useful when
     # a gate itself was wrong; the full rollup takes ~12 minutes.
