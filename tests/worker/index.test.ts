@@ -10,7 +10,9 @@ function env(overrides: Partial<Record<string, unknown>> = {}): Env {
   return {
     DATA: {
       get: async (key: string) =>
-        key === "meta.json" ? { httpEtag: '"m"', body: '{"ok":true}' } : null,
+        key === "meta.json" ? { httpEtag: '"m"', body: '{"ok":true}' }
+          : key === "llms.txt" ? { httpEtag: '"l"', body: "# H-1B Sponsor Data API\n" }
+            : null,
     },
     BUCKET: {
       idFromName: () => ({}),
@@ -30,6 +32,16 @@ describe("routing and validation", () => {
     const res = await worker.fetch(req("/healthz"), env());
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("public, max-age=300");
+  });
+
+  it("serves the root llms.txt guide as cacheable plain text before the meter", async () => {
+    const request = new Request("https://api.example/llms.txt") as Parameters<typeof worker.fetch>[0];
+    const res = await worker.fetch(request, env());
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("H-1B Sponsor Data API");
+    expect(res.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    expect(res.headers.get("cache-control")).toBe("public, max-age=86400");
+    expect(res.headers.get("x-ratelimit-limit")).toBeNull();
   });
 
   it("204s OPTIONS preflight with CORS for an allowed origin", async () => {

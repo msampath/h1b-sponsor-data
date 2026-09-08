@@ -168,6 +168,19 @@ export default {
       return json({ error: "method not allowed" }, 405, cors);
     }
 
+    // A compact guide for LLMs and their users. It is static, public, and
+    // cacheable, so it stays outside the data API's request meter.
+    if (url.pathname === "/llms.txt") {
+      return serve(
+        env.DATA,
+        keys.llms(),
+        {},
+        request,
+        "public, max-age=86400",
+        "text/plain; charset=utf-8",
+      );
+    }
+
     if (!url.pathname.startsWith(PREFIX)) return json({ error: "not found" }, 404, cors);
     const path = url.pathname.slice(PREFIX.length);
 

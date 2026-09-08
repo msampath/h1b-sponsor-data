@@ -66,6 +66,19 @@ the worker at a third party client site.
   tokens meets before any KV read.
 - No escalation ladder. The bucket alone is the protection.
 
+## Privacy
+
+The API does not log or store the employer names, endpoints, or other content
+of a query. There is no analytics engine and no query log. The rate limiter
+keeps only the counter state needed to enforce a request cap for a caller's IP
+and ASN; it does not record the company searched. A self-serve API key is
+stored as a non-reversible token hash with limited issuance metadata, not a
+record of what the key was used to query.
+
+In plain terms: using the API does not create a record of the employers you
+research. The service keeps only the technical state needed to apply its rate
+limits and operate self-serve keys.
+
 ## API keys
 
 Anonymous access needs no key. A key raises the ceiling to 200 requests/hour

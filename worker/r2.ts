@@ -15,6 +15,7 @@ export const MAX_PREFIX_DEPTH = 10;
 
 export const keys = {
   meta: () => "meta.json",
+  llms: () => "llms.txt",
   employer: (key: string) => `e/${key}.json`,
   employerJobs: (key: string) => `e/${key}/jobs.json`,
   employerTitles: (key: string) => `e/${key}/titles.json`,
@@ -56,6 +57,7 @@ export async function serve(
   headers: Record<string, string>,
   request?: Request,
   cacheControl = "public, max-age=3600",
+  contentType = "application/json; charset=utf-8",
 ): Promise<Response> {
   const obj = request
     ? await bucket.get(key, { onlyIf: request.headers })
@@ -76,7 +78,7 @@ export async function serve(
     return new Response(null, { status, headers: base });
   }
   return new Response(obj.body as unknown as BodyInit, {
-    headers: { "content-type": "application/json; charset=utf-8", ...base },
+    headers: { "content-type": contentType, ...base },
   });
 }
 
