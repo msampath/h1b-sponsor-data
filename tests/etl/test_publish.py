@@ -34,6 +34,10 @@ def test_norm_name_parity(raw, want):
     assert publish.norm_name(raw) == want
 
 
+def test_normalize_employer_name_handles_accents_and_special_letters():
+    assert publish.normalize_employer_name("Café Straße Æsir") == "cafe strasse aesir"
+
+
 def test_prefixes_tiers():
     assert publish.prefixes("Google") == ["go", "goo"]
     assert publish.prefixes("AB") == ["ab"]

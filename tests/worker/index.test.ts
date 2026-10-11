@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import worker, { classify, employerKey, keyTable, type Env } from "../../worker/index";
+import { employerExactShard } from "../../worker/r2";
 
 // sha256("test-token") — precomputed so tests need no crypto round-trip.
 const TOKEN = "test-token";
@@ -86,14 +87,14 @@ describe("routing and validation", () => {
     // sidestepping the auth contract. Both known and unknown tokens must
     // route the same regardless of case.
     const unknown = await worker.fetch(
-      req("/employers/search?q=am", { headers: { authorization: "bearer wrong" } }),
+      req("/employers/search?q=amazon", { headers: { authorization: "bearer wrong" } }),
       env(),
     );
     expect(unknown.status).toBe(401);
     const known = await worker.fetch(
-      req("/employers/search?q=am", { headers: { authorization: `bearer ${TOKEN}` } }),
+      req("/employers/search?q=amazon", { headers: { authorization: `bearer ${TOKEN}` } }),
       env({
-        DATA: { get: async () => ({ httpEtag: '"x"', body: '{"prefix":"am"}' }) },
+        DATA: { get: async () => ({ httpEtag: '"x"', body: '{"prefix":"ama"}' }) },
       }),
     );
     expect(known.status).toBe(200);
@@ -136,7 +137,7 @@ describe("routing and validation", () => {
     expect(na.status).toBe(404); // stub bucket has no object, but validation passed
   });
 
-  it("search probes deeper buckets first and falls back", async () => {
+  it("employer search falls back to exactly three characters after an exact miss", async () => {
     const got: string[] = [];
     const e = env({
       DATA: {
@@ -148,8 +149,19 @@ describe("routing and validation", () => {
     });
     const res = await worker.fetch(req("/employers/search?q=Amazon Web"), e);
     expect(res.status).toBe(200);
-    expect(got[0]).toBe("s/amazon web.json"); // longest cleaned prefix first
     expect(got.at(-1)).toBe("s/ama.json");
+    expect(got).toHaveLength(2); // one exact shard, then one prefix object
+  });
+
+  it("returns an exact normalized employer match before the prefix fallback", async () => {
+    const shard = await employerExactShard("healthnote");
+    const e = env({
+      DATA: { get: async (key: string) => key === `x/${shard}.json`
+        ? { httpEtag: '"x"', body: '{"matches":{"healthnote":{"total":1,"results":[{"id":"1"}]}}}' }
+        : null },
+    });
+    const res = await worker.fetch(req("/employers/search?q=HealthNöte"), e);
+    expect(await res.json()).toEqual({ match_type: "exact", query: "healthnote", total: 1, results: [{ id: "1" }] });
   });
 
   it("429s with Retry-After when the bucket denies", async () => {

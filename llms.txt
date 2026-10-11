@@ -19,9 +19,14 @@ Search by employer name first:
 
 GET /employers/search?q=amazon
 
-`q` needs at least two characters. The response returns employer records with
-an `employer.id`. Use that ID in later calls. IDs can be a 9-digit FEIN or an
-opaque `n-...` key.
+`q` needs at least three normalized characters. The service first looks for an
+exact normalized employer-name match. If there is no exact match, it falls back
+to employers whose normalized names begin with the first three characters of
+the query. Treat a `match_type: "prefix"` response as a broad discovery result,
+not evidence that the submitted employer name appears in the data.
+
+The response returns employer records with an `employer.id`. Use that ID in
+later calls. IDs can be a 9-digit FEIN or an opaque `n-...` key.
 
 Fetch an employer profile:
 

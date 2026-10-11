@@ -18,7 +18,9 @@ import {
 import { BucketMeter, bucketIp, type RateVerdict, type Tier } from "./ratelimit";
 import {
   json,
+  exactEmployerResult,
   keys,
+  normalizeEmployerName,
   searchKeyCandidates,
   searchPrefix,
   serve,
@@ -244,13 +246,23 @@ async function route(
   headers: Record<string, string>,
   request: CfRequest,
 ): Promise<Response> {
-  if (path === "/employers/search" || path === "/titles") {
+  if (path === "/employers/search") {
+    const normalized = normalizeEmployerName(url.searchParams.get("q") ?? "");
+    if (normalized.length < 3) return json({ error: "q must be at least 3 characters" }, 400, headers);
+    const exact = await exactEmployerResult(env.DATA, normalized);
+    if (exact) return json({ match_type: "exact", query: normalized, ...exact }, 200, {
+      ...headers, "cache-control": "public, max-age=3600",
+    });
+    // Exact misses intentionally fall back to exactly three characters.
+    return serve(env.DATA, keys.employerSearch(normalized.slice(0, 3)), headers, request);
+  }
+
+  if (path === "/titles") {
     const prefix = searchPrefix(url.searchParams.get("q") ?? "");
     if (!prefix) return json({ error: "q must be at least 2 characters" }, 400, headers);
-    const build = path === "/titles" ? keys.titleSearch : keys.employerSearch;
     // Deeper buckets exist only where a shallower one overflowed; probe
     // longest-first. A 404 from every depth means no name has this prefix.
-    return serveFirst(env.DATA, searchKeyCandidates(prefix, build), headers, request);
+    return serveFirst(env.DATA, searchKeyCandidates(prefix, keys.titleSearch), headers, request);
   }
 
   if (path === "/wages") {

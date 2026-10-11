@@ -21,6 +21,7 @@ export const keys = {
   employerTitles: (key: string) => `e/${key}/titles.json`,
   wages: (soc: string, level: string) => `w/${soc}/${level}.json`,
   employerSearch: (prefix: string) => `s/${prefix}.json`,
+  employerExact: (shard: string) => `x/${shard}.json`,
   titleSearch: (prefix: string) => `t/${prefix}.json`,
 };
 
@@ -109,6 +110,41 @@ export function searchPrefix(q: string): string | null {
   const cleaned = norm.replace(/[^a-z0-9 ]/g, "");
   if (cleaned.length < 2) return null;
   return cleaned.slice(0, MAX_PREFIX_DEPTH);
+}
+
+const EMPLOYER_SPECIAL: Record<string, string> = {
+  "ß": "ss", "æ": "ae", "œ": "oe", "ø": "o", "ł": "l", "ð": "d", "þ": "th",
+};
+
+/** Full-name normalizer for employer search. Keep this aligned with
+ * etl/publish.py's normalize_employer_name(). */
+export function normalizeEmployerName(q: string): string {
+  const mapped = [...q.trim().toLowerCase()]
+    .map((ch) => EMPLOYER_SPECIAL[ch] ?? ch)
+    .join("")
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "");
+  return mapped.replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();
+}
+
+export async function employerExactShard(normalized: string): Promise<string> {
+  const bytes = new TextEncoder().encode(normalized);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].slice(0, 2).map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 3);
+}
+
+export interface ExactEmployerResult {
+  total: number;
+  results: unknown[];
+}
+
+/** Exact shards are deliberately small enough to parse. Prefix objects remain streamed. */
+export async function exactEmployerResult(bucket: R2Bucket, normalized: string): Promise<ExactEmployerResult | null> {
+  const shard = await employerExactShard(normalized);
+  const obj = await bucket.get(keys.employerExact(shard));
+  if (!obj || !("body" in obj) || obj.body === null) return null;
+  const parsed = await new Response(obj.body as unknown as BodyInit).json() as { matches?: Record<string, ExactEmployerResult> };
+  return parsed.matches?.[normalized] ?? null;
 }
 
 /** Candidate search keys for a cleaned prefix, longest (most specific) first.

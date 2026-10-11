@@ -16,7 +16,7 @@ API key: `curl -X POST https://api.surakshith.com/immigration/v1/keys/request`
 | Path | Answers |
 | --- | --- |
 | `GET /healthz` | row counts and build timestamp |
-| `GET /employers/search?q=` | typeahead by employer name (min 2 chars) |
+| `GET /employers/search?q=` | exact employer name match, else names starting with the first 3 characters (min 3 chars) |
 | `GET /employers/:id` | profile, red flags, sponsorship trend, GC evidence |
 | `GET /employers/:id/jobs` | wage detail by year, SOC, level, location |
 | `GET /employers/:id/titles` | what this employer calls each role, and pays |
