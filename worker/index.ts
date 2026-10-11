@@ -18,7 +18,9 @@ import {
 import { BucketMeter, bucketIp, type RateVerdict, type Tier } from "./ratelimit";
 import {
   json,
+  exactEmployerResult,
   keys,
+  normalizeEmployerName,
   searchKeyCandidates,
   searchPrefix,
   serve,
@@ -35,6 +37,9 @@ export interface Env {
   /** sha256(token) -> key metadata JSON, for self-serve keys. Optional so a
    *  deployment (or a test) without the namespace still runs, key-less. */
   KEYS?: KVNamespace;
+  /** Shared secret a trusted gateway (the Kong Konnect copy) sends as
+   *  `x-gateway-secret`. Set with `wrangler secret put GATEWAY_SECRET`. */
+  GATEWAY_SECRET?: string;
 }
 
 export type CfRequest = Request<unknown, IncomingRequestCfProperties>;
@@ -80,6 +85,8 @@ export function keyTable(env: Env): Record<string, string> {
 
 type Caller =
   | { tier: Tier; bucketKey: string }
+  | { gateway: true }
+  | { invalidGateway: true }
   | { unknownKey: true }
   | { throttled: true; retryAfter: number };
 
@@ -90,6 +97,17 @@ const BEARER_RE = /^\s*bearer\s+(\S.*)$/i;
 
 /** Classify the caller. A presented-but-unknown key is a 401, not silent anon. */
 export async function classify(request: CfRequest, env: Env): Promise<Caller> {
+  // A trusted gateway proves itself with the shared secret and runs its own
+  // keys and limits, so it skips this worker's meter. Hashes are compared so
+  // the check doesn't leak the secret through timing. A wrong secret is a
+  // loud 401 rather than a silent drop to the anon tier.
+  const gatewaySecret = request.headers.get("x-gateway-secret");
+  if (gatewaySecret !== null) {
+    const ok = !!env.GATEWAY_SECRET &&
+      (await sha256Hex(gatewaySecret)) === (await sha256Hex(env.GATEWAY_SECRET));
+    return ok ? { gateway: true } : { invalidGateway: true };
+  }
+
   const auth = request.headers.get("authorization");
   const match = auth ? BEARER_RE.exec(auth) : null;
   const token = match ? match[1].trim() : "";
@@ -200,6 +218,11 @@ export default {
     if ("unknownKey" in caller) {
       return json({ error: "invalid API key" }, 401, cors);
     }
+    if ("invalidGateway" in caller) {
+      return json({ error: "invalid gateway credential" }, 401, cors);
+    }
+    // The gateway meters its own callers and sets its own rate-limit headers.
+    if ("gateway" in caller) return route(path, url, env, { ...cors }, request);
 
     // Rate limit. If the Durable Object round-trip fails (transient DO error,
     // reset, bad internal reply), fail OPEN with a log line: this is a public
@@ -244,13 +267,23 @@ async function route(
   headers: Record<string, string>,
   request: CfRequest,
 ): Promise<Response> {
-  if (path === "/employers/search" || path === "/titles") {
+  if (path === "/employers/search") {
+    const normalized = normalizeEmployerName(url.searchParams.get("q") ?? "");
+    if (normalized.length < 3) return json({ error: "q must be at least 3 characters" }, 400, headers);
+    const exact = await exactEmployerResult(env.DATA, normalized);
+    if (exact) return json({ match_type: "exact", query: normalized, ...exact }, 200, {
+      ...headers, "cache-control": "public, max-age=3600",
+    });
+    // Exact misses intentionally fall back to exactly three characters.
+    return serve(env.DATA, keys.employerSearch(normalized.slice(0, 3)), headers, request);
+  }
+
+  if (path === "/titles") {
     const prefix = searchPrefix(url.searchParams.get("q") ?? "");
     if (!prefix) return json({ error: "q must be at least 2 characters" }, 400, headers);
-    const build = path === "/titles" ? keys.titleSearch : keys.employerSearch;
     // Deeper buckets exist only where a shallower one overflowed; probe
     // longest-first. A 404 from every depth means no name has this prefix.
-    return serveFirst(env.DATA, searchKeyCandidates(prefix, build), headers, request);
+    return serveFirst(env.DATA, searchKeyCandidates(prefix, keys.titleSearch), headers, request);
   }
 
   if (path === "/wages") {

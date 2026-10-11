@@ -1,0 +1,131 @@
+openapi: 3.0.3
+info:
+  title: H-1B Sponsor Data API (Kong demo copy)
+  version: "1.0"
+  description: >
+    A read-only API over US Department of Labor immigration disclosures
+    (H-1B LCA, PWD and PERM), fiscal 2020 through mid-2026. This copy runs
+    behind Kong Konnect. Without a key you get 30 requests an hour per IP
+    address; with a key, 200 an hour.
+
+
+    Privacy: requests to this Kong copy are recorded by Kong Konnect
+    analytics, including the request path, which contains employer IDs and
+    search terms. The original API at https://api.surakshith.com/immigration/v1
+    keeps no query log.
+servers:
+  - url: https://c9c2dac01c.us.serverless.gateways.konggateway.com/immigration/v1
+security:
+  - {}
+  - apiKey: []
+components:
+  securitySchemes:
+    apiKey:
+      type: apiKey
+      in: header
+      name: apikey
+  parameters:
+    EmployerId:
+      name: id
+      in: path
+      required: true
+      description: The employer's FEIN (941156497 or 94-1156497), or the opaque key search returns for employers DOL published without one (n-3f9a1c2d4e5b6789).
+      schema:
+        type: string
+  responses:
+    Json:
+      description: JSON result.
+      content:
+        application/json:
+          schema:
+            type: object
+    RateLimited:
+      description: Rate limit exceeded.
+paths:
+  /healthz:
+    get:
+      summary: Row counts and build timestamp
+      responses:
+        "200":
+          $ref: "#/components/responses/Json"
+  /employers/search:
+    get:
+      summary: Search employers by name
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Employer name, at least 3 characters. An exact name match comes back first; otherwise, employers whose names start with the first 3 characters.
+          schema:
+            type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/Json"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /employers/{id}:
+    get:
+      summary: Employer profile, red flags, sponsorship trend and green card evidence
+      parameters:
+        - $ref: "#/components/parameters/EmployerId"
+      responses:
+        "200":
+          $ref: "#/components/responses/Json"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /employers/{id}/jobs:
+    get:
+      summary: Wage detail by year, SOC code, wage level and location
+      parameters:
+        - $ref: "#/components/parameters/EmployerId"
+      responses:
+        "200":
+          $ref: "#/components/responses/Json"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /employers/{id}/titles:
+    get:
+      summary: What this employer calls each role, and what it pays
+      parameters:
+        - $ref: "#/components/parameters/EmployerId"
+      responses:
+        "200":
+          $ref: "#/components/responses/Json"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /wages:
+    get:
+      summary: Wage percentiles nationally, by state and by ZIP
+      parameters:
+        - name: soc
+          in: query
+          required: true
+          description: SOC occupation code, for example 15-1252.
+          schema:
+            type: string
+        - name: level
+          in: query
+          required: true
+          description: DOL wage level (I to IV, or NA).
+          schema:
+            type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/Json"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /titles:
+    get:
+      summary: Job title to SOC code lookup
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: A job title or the start of one.
+          schema:
+            type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/Json"
+        "429":
+          $ref: "#/components/responses/RateLimited"

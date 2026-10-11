@@ -9,6 +9,11 @@ routes = [
   { pattern = "api.surakshith.com", custom_domain = true }
 ]
 
+# The Kong Konnect demo copy calls the worker here: the custom domain's bot
+# protection challenges Kong's cloud egress. Same worker, same limits.
+workers_dev = true
+preview_urls = false
+
 [[r2_buckets]]
 binding = "DATA"
 bucket_name = "h1b-sponsor-data"

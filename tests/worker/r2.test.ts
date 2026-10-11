@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_PREFIX_DEPTH,
   keys,
+  employerExactShard,
+  normalizeEmployerName,
   searchKeyCandidates,
   searchPrefix,
   serve,
@@ -37,6 +39,15 @@ describe("searchPrefix", () => {
 
   it("caps at MAX_PREFIX_DEPTH", () => {
     expect(searchPrefix("abcdefghij")!.length).toBe(MAX_PREFIX_DEPTH);
+  });
+});
+
+describe("normalizeEmployerName", () => {
+  it("is case-, accent-, and special-letter-insensitive", () => {
+    expect(normalizeEmployerName("  Café Straße Æsir  ")).toBe("cafe strasse aesir");
+  });
+  it("derives a stable three-hex exact shard", async () => {
+    expect(await employerExactShard("healthnote")).toMatch(/^[0-9a-f]{3}$/);
   });
 });
 

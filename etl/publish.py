@@ -26,6 +26,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
@@ -65,6 +66,21 @@ def norm_name(s: str) -> str:
     """
     out = _JS_WS.sub(" ", (s or "").lower()).strip(" ")
     return "".join(ch for ch in out if ch in _KEEP)
+
+
+_EMPLOYER_SPECIAL = str.maketrans({"ß": "ss", "æ": "ae", "œ": "oe", "ø": "o", "ł": "l", "ð": "d", "þ": "th"})
+
+
+def normalize_employer_name(s: str) -> str:
+    """Full-name employer search normalizer. Must match worker/r2.ts exactly."""
+    out = _JS_WS.sub(" ", (s or "").lower()).strip(" ").translate(_EMPLOYER_SPECIAL)
+    out = unicodedata.normalize("NFKD", out)
+    out = "".join(ch for ch in out if not unicodedata.combining(ch))
+    return _JS_WS.sub(" ", "".join(ch for ch in out if ch in _KEEP)).strip(" ")
+
+
+def exact_shard(name: str) -> str:
+    return hashlib.sha256(name.encode("utf-8")).hexdigest()[:3]
 
 
 def prefixes(name: str) -> list[str]:
@@ -528,7 +544,7 @@ def main() -> int:
         emp = doc["employer"]
         p.put(f"e/{emp['id']}.json", body(doc))
         search_entries.append((
-            norm_name(emp["name"]),
+            normalize_employer_name(emp["name"]),
             (search_volume(doc), emp["id"], emp["ein"], emp["name"]),
         ))
 
@@ -602,10 +618,26 @@ def main() -> int:
     for pref in sorted(emp_tiers):
         hits = emp_tiers[pref]
         p.put(f"s/{pref}.json", body({
-            "prefix": pref, "total": len(hits),
+            "match_type": "prefix", "prefix": pref, "total": len(hits),
             "results": [{"id": k, "ein": e, "name": nm, "n_filings": n}
                         for n, k, e, nm in hits[:SEARCH_CAP]],
         }))
+
+    # Exact-name responses are sharded instead of stored one object per name:
+    # one small parsed shard on a hit/miss, then a streamed three-char fallback.
+    exact_groups: dict[str, list] = defaultdict(list)
+    for nm, payload in search_entries:
+        exact_groups[nm].append(payload)
+    exact_shards: dict[str, dict] = defaultdict(dict)
+    for nm, members in exact_groups.items():
+        ranked = sorted(members, key=lambda h: (-h[0], h[3], h[1]))
+        exact_shards[exact_shard(nm)][nm] = {
+            "total": len(ranked),
+            "results": [{"id": k, "ein": e, "name": name, "n_filings": n}
+                        for n, k, e, name in ranked[:SEARCH_CAP]],
+        }
+    for shard, matches in sorted(exact_shards.items()):
+        p.put(f"x/{shard}.json", body({"matches": matches}))
 
     title_list = [(nm, b) for (nm, _soc), b in title_entries.items()]
     title_tiers = tiered_buckets(title_list, sort_key=lambda b: (-b["n"], b["soc_code"], b["title"]))

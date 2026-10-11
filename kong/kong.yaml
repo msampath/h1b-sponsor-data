@@ -1,0 +1,64 @@
+# Kong Konnect demo copy of the H-1B sponsor data API.
+#
+# Kong owns API keys and rate limits on this copy. The Cloudflare worker
+# trusts Kong through the x-gateway-secret header (worker/index.ts, classify)
+# and skips its own meter for those calls.
+#
+# Secrets come from environment variables when decK runs:
+#   DECK_GATEWAY_SECRET  the same value as the worker's GATEWAY_SECRET
+#   DECK_DEMO_KEY        API key for the "demo" consumer
+#
+# Limits mirror the original: 30 an hour per IP without a key, 200 an hour
+# per key. Kong has no ASN, so anonymous callers are bucketed by IP alone.
+# Unlike the original, a wrong key falls back to the anonymous tier instead of
+# a 401: that is how key-auth's `anonymous` fallback works.
+#
+# The upstream is the worker's workers.dev address: the api.surakshith.com
+# custom domain's bot protection challenges Kong's cloud egress.
+_format_version: "3.0"
+services:
+  - name: h1b-sponsor-data
+    url: https://h1b-sponsor-data.suraksampath.workers.dev/immigration/v1
+    routes:
+      - name: h1b-api
+        paths:
+          - /immigration/v1
+        # Read-only: key issuance (POST /keys/request) is not proxied; keys on
+        # this copy come from Kong.
+        methods:
+          - GET
+        strip_path: true
+    plugins:
+      - name: key-auth
+        config:
+          key_names:
+            - apikey
+          hide_credentials: true
+          anonymous: anonymous
+      # Keyed callers. The anonymous consumer's own instance below takes
+      # precedence over this service-level one.
+      - name: rate-limiting
+        config:
+          hour: 200
+          limit_by: consumer
+          policy: local
+      # Remove first so a client can't supply its own value.
+      - name: request-transformer
+        config:
+          remove:
+            headers:
+              - x-gateway-secret
+          add:
+            headers:
+              - x-gateway-secret:${{ env "DECK_GATEWAY_SECRET" }}
+consumers:
+  - username: anonymous
+    plugins:
+      - name: rate-limiting
+        config:
+          hour: 30
+          limit_by: ip
+          policy: local
+  - username: demo
+    keyauth_credentials:
+      - key: ${{ env "DECK_DEMO_KEY" }}
