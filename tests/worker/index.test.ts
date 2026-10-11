@@ -282,6 +282,44 @@ describe("classify", () => {
     const c = await classify(cf({ authorization: "Bearer nope" }), env());
     expect(c).toEqual({ unknownKey: true });
   });
+
+  it("trusts a gateway that presents the shared secret", async () => {
+    const c = await classify(cf({ "x-gateway-secret": "gw-secret" }), env({ GATEWAY_SECRET: "gw-secret" }));
+    expect(c).toEqual({ gateway: true });
+  });
+
+  it("rejects a wrong gateway secret, and any gateway secret when none is configured", async () => {
+    const wrong = await classify(cf({ "x-gateway-secret": "nope" }), env({ GATEWAY_SECRET: "gw-secret" }));
+    expect(wrong).toEqual({ invalidGateway: true });
+    const unset = await classify(cf({ "x-gateway-secret": "gw-secret" }), env());
+    expect(unset).toEqual({ invalidGateway: true });
+  });
+});
+
+describe("trusted gateway", () => {
+  it("skips the meter and carries no rate-limit headers", async () => {
+    const meter = vi.fn(async () => Response.json({ ok: false, limit: 30, remaining: 0, resetAt: 9, retryAfter: 120 }));
+    const e = env({
+      GATEWAY_SECRET: "gw-secret",
+      BUCKET: { idFromName: () => ({}), get: () => ({ fetch: meter }) },
+    });
+    const res = await worker.fetch(req("/wages?soc=15-1252&level=II", { headers: { "x-gateway-secret": "gw-secret" } }), e);
+    expect(meter).not.toHaveBeenCalled();
+    expect(res.status).not.toBe(429);
+    expect(res.headers.get("x-ratelimit-limit")).toBeNull();
+  });
+
+  it("401s a wrong gateway secret before touching the meter", async () => {
+    const meter = vi.fn(async () => Response.json({ ok: true, limit: 30, remaining: 29, resetAt: 1, retryAfter: 0 }));
+    const e = env({
+      GATEWAY_SECRET: "gw-secret",
+      BUCKET: { idFromName: () => ({}), get: () => ({ fetch: meter }) },
+    });
+    const res = await worker.fetch(req("/wages?soc=15-1252&level=II", { headers: { "x-gateway-secret": "nope" } }), e);
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: "invalid gateway credential" });
+    expect(meter).not.toHaveBeenCalled();
+  });
 });
 
 describe("keyTable", () => {
