@@ -222,7 +222,7 @@ lca (Postgres)
                        └─ etl/publish_index.py
                                v
                           GitHub Release: index-<quarter>.ndjson.gz
-                          321k employers, 7.55 MiB, scanned on the client
+                          325k employers, 7.64 MiB, scanned on the client
 ```
 
 R2 instead of D1, because D1's free tier is 100,000 row writes per day and
