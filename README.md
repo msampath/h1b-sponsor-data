@@ -1,10 +1,10 @@
 # h1b-sponsor-data
 
 A rate limited public API over six years of DOL immigration disclosures: H-1B
-LCA, PWD, and PERM (signals of immigration support by employers). 321,465 employers, 1.97M wage rows, 699,177 green card
+LCA, PWD, and PERM (signals of immigration support by employers). 325,358 employers, 2.03M wage rows, 734,094 green card
 filings. Cloudflare Workers and R2, free tier
 
-**Updated as of latest disclosure data from DOL as of Q3 FY2026**
+**Updated as of latest disclosure data from DOL as of Q4 FY2026**
 
 Portfolio: [surakshith.com/portfolio](https://surakshith.com/portfolio)
 Base URL: `https://api.surakshith.com/immigration/v1`
@@ -114,14 +114,14 @@ keys on a visitor's behalf. If any of that gets in your way, email
 Every call to the API tells this service which employers someone is looking
 up, and someone looking up sponsorship history is telling you they need a
 visa. The headline numbers do not need a service to answer them: 12 fields
-for all 321,465 employers is 7.55 MiB gzipped, so a client downloads the file
+for all 325,358 employers is 7.64 MiB gzipped, so a client downloads the file
 once a quarter and answers locally. Nothing about the query leaves the
 machine.
 
 ```bash
 BASE=https://github.com/msampath/h1b-sponsor-data/releases/download/index-latest
 curl -sL "$BASE/index-latest.json"
-curl -OL "$BASE/index-2026Q3.1.ndjson.gz"
+curl -OL "$BASE/index-2026Q4.ndjson.gz"
 ```
 
 `index-latest.json` is the pointer: `{version, built_at, employers, bytes,

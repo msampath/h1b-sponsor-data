@@ -19,7 +19,7 @@ Under "Disclosure Data", download per fiscal year and quarter:
 | Prevailing Wage (PWD) | `PWD_Disclosure_Data_FY20xx.xlsx` | `pwd_disclosure` |
 | PERM | `PERM_Disclosure_Data_FY20xx.xlsx` | `perm_disclosure` |
 
-This build covers FY2020 through FY2026-Q3. Column layouts drift between
+This build covers FY2020 through FY2026-Q4. Column layouts drift between
 years (most importantly: `employer_fein` exists only from FY2024 on, which is
 why the whole employer-identity resolution in `sql/03_populate.sql` exists).
 The DDL in `sql/02_raw_schema.sql` is the superset layout actually used,

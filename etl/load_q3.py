@@ -153,7 +153,7 @@ def validate_headers(tables):
     print("header validation passed for all three files")
 
 
-def load_table(cur, table, xlsx_path, col_map, int_cols):
+def load_table(cur, table, xlsx_path, col_map, int_cols, quarter=3):
     wb = openpyxl.load_workbook(xlsx_path, read_only=True, data_only=True)
     ws = wb.active
     all_rows = ws.iter_rows(values_only=True)
@@ -188,7 +188,7 @@ def load_table(cur, table, xlsx_path, col_map, int_cols):
                         vals.append(int(v))
                     else:
                         vals.append(v)
-            vals += [2026, 3]
+            vals += [2026, quarter]
             w.writerow(vals)
             chunk_n += 1
             total += 1
